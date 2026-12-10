@@ -1,5 +1,9 @@
 from metaflow import FlowSpec, step, namespace
 
+# Requires env vars:
+#   METAFLOW_SERVICE_URL       (Metaflow metadata service)
+#   METAFLOW_S3_ENDPOINT_URL   (MinIO)
+
 namespace('user:astro')
 class TrainTripDurationFlow(FlowSpec):
 

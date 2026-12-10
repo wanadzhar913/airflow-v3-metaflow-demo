@@ -1,11 +1,14 @@
-from metaflow import FlowSpec, step, namespace
+from metaflow import FlowSpec, step
 
-namespace(None)
+# Requires env vars:
+#   METAFLOW_SERVICE_URL       (Metaflow metadata service)
+#   METAFLOW_S3_ENDPOINT_URL   (MinIO)
+
 class PredictTripDurationFlow(FlowSpec):
 
 	@step
 	def start(self):
-		from metaflow import Flow, S3
+		from metaflow import Flow, S3, namespace
 		import pandas as pd
 
 		with S3() as s3:
@@ -14,6 +17,9 @@ class PredictTripDurationFlow(FlowSpec):
 
 		self.X = self.taxi_data.drop(self.taxi_data[['pickup_location_id', 'dropoff_location_id', 'hour_of_day', 'trip_duration_seconds', 'trip_distance']], axis=1)
 		
+		# Metaflow resets the namespace when a step starts, so widen it here to
+		# find training runs from any user or Airflow DAG.
+		namespace(None)
 		flow = Flow('TrainTripDurationFlow')
 		self.train_run = flow.latest_successful_run
 

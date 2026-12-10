@@ -1,3 +1,9 @@
-metaflow==2.9.11
-pylint==2.17.4
-scikit_learn==1.2.2
+apache-airflow-providers-amazon
+apache-airflow-providers-cncf-kubernetes
+apache-airflow-providers-postgres
+# include/patch_metaflow_airflow3.py is written against this exact Metaflow version.
+metaflow==2.19.41
+# Keep in sync with include/pod_image/Dockerfile: Metaflow pickles models and data between the two.
+pandas==3.0.5
+pyarrow==25.0.1
+scikit-learn==1.9.1

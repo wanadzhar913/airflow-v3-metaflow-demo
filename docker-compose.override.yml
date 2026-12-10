@@ -1,8 +1,9 @@
-version: '3.1'
-services:    
+services:
+  dag-processor:
+    environment:
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: '10'
   scheduler:
     environment:
-      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: '10'
       AIRFLOW_CONN_POSTGRES_DEFAULT: '{"conn_type": "postgres", "login": "postgres", "password": "postgres", "host": "postgres", "port": 5432, "schema": "postgres"}'
       AIRFLOW_CONN_MINIO_DEFAULT: '{"conn_type": "aws", "login": "minioadmin", "password": "minioadmin", "extra": "{\"aws_access_key_id\": \"minioadmin\", \"aws_secret_access_key\": \"minioadmin\", \"endpoint_url\": \"http://minio:9000\"}"}'
       AIRFLOW_CONN_KUBERNETES_DEFAULT: '{"conn_type": "kubernetes", "extra": {"in_cluster": false, "kube_config_path": "/usr/local/airflow/include/.kube/config", "namespace": "docker-desktop"}}'
@@ -24,7 +25,9 @@ services:
     extra_hosts:
     - "host.docker.internal:host-gateway"
   minio:
-    image: quay.io/minio/minio
+    # MinIO stopped publishing free images (quay.io/minio/minio now needs a login);
+    # pgsty/minio is a community-maintained, drop-in fork (source: github.com/pgsty/silo).
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     command:
     - server 
     - /data 
@@ -44,6 +47,8 @@ services:
     - "host.docker.internal:host-gateway"
   metaflow-metadata-service:
     image: public.ecr.aws/outerbounds/metaflow_metadata_service:2.3.8
+    # Exits if Postgres isn't ready yet (e.g. first start after `astro dev kill`); retry.
+    restart: on-failure
     environment:
       AWS_ACCESS_KEY_ID: 'minioadmin'
       AWS_SECRET_ACCESS_KEY: 'minioadmin'
@@ -94,6 +99,8 @@ services:
       - /opt/latest/bin/python3
       - -m
       - services.ui_backend_service.ui_server
+    # Exits until metaflow-metadata-service has created its tables; retry.
+    restart: on-failure
     environment:
       LOGLEVEL: "DEBUG"
       AWS_ACCESS_KEY_ID: 'minioadmin'

@@ -20,7 +20,7 @@ Project services
 
 This demo includes the following services running in local Docker containers.
 
-- [**Airflow**](https://airflow.apache.org/):  This includes containers for the webserver, scheduler and triggerer.
+- [**Airflow**](https://airflow.apache.org/):  This includes containers for the API server, scheduler, DAG processor and triggerer.
 - [**Metaflow**](https://metaflow.org/): This includes containers for the metadata service, UI and UI backend.
 - [**Minio**](https://min.io/): A local object storage to provide object versioning for Metaflow.  
 - [**Postgres**](https://www.postgresql.org/): A database to hold state for Airflow and Metaflow.
@@ -31,7 +31,7 @@ Project directory contents
 Your Astro project contains the following files and folders:
 
 - **dags**: This folder contains the Python files for your Airflow DAGs. 
-- **Dockerfile**: This file contains a versioned Astro Runtime Docker image that provides a differentiated Airflow experience. If you want to execute other commands or overrides at runtime, specify them here.
+- **Dockerfile**: This file contains a versioned Astro Runtime Docker image that provides a differentiated Airflow experience. If you want to execute other commands or overrides at runtime, specify them here. It also patches Metaflow's Airflow DAG generator for Airflow 3 (see `include/patch_metaflow_airflow3.py`).
 - **include**: This folder contains a sample Metaflow and the Minio data repository.
 - **requirements.txt**: Contains Python packages to be installed in Airflow at startup.
 - **.env**: This environment file provides variables for the Airflow, Metaflow and Minio services listed above.
@@ -69,10 +69,12 @@ cd airflow-metaflow-demo
 cp -R ~/.kube/config include/.kube/
 ```
 
-> This demo uses containers from [Outerbounds](https://outerbounds.com/) for the Metaflow service and UI backend.  The [Metaflow UI](https://gallery.ecr.aws/outerbounds/metaflow_ui) container is based on the nginx image which has platform dependencies. The Docker Compose environment used by the Astro CLI will build `metaflow-ui:local` (based on https://github.com/Netflix/metaflow-ui).
+> This demo uses containers from [Outerbounds](https://outerbounds.com/) for the Metaflow service and UI backend.  The [Metaflow UI](https://gallery.ecr.aws/outerbounds/metaflow_ui) container is based on the nginx image which has platform dependencies. This demo builds its own `metaflow-ui:local` image from https://github.com/Netflix/metaflow-ui, plus `pod_image:local` for the Kubernetes pods that run Metaflow steps. The Astro CLI does not build these images, so build them before starting the project.
   
 ```bash
 git clone https://github.com/Netflix/metaflow-ui include/metaflow-ui
+docker build -t metaflow-ui:local include/metaflow-ui
+docker build -t pod_image:local include/pod_image
 ```
   
 ### 3. Start Airflow, Metaflow and Minio on your local machine
@@ -83,11 +85,12 @@ git clone https://github.com/Netflix/metaflow-ui include/metaflow-ui
 astro dev start
 ```
   
-This command will spin up 8 Docker containers on your machine including:
+This command will spin up 9 Docker containers on your machine including:
 
 - **Postgres**: Airflow's Metadata Database
-- **Webserver**: The Airflow component responsible for rendering the Airflow UI
+- **API Server**: The Airflow component that serves the Airflow UI and REST API
 - **Scheduler**: The Airflow component responsible for monitoring and triggering tasks
+- **DAG Processor**: The Airflow component that parses the files in the `dags` directory
 - **Triggerer**: The Airflow component responsible for triggering deferred tasks
 - **Metaflow-ui**: The Metaflow frontend UI
 - **Metaflow-ui-backend**: The Metaflow UI backend service
@@ -95,11 +98,11 @@ This command will spin up 8 Docker containers on your machine including:
 - **Minio**: An S3 compatible object storage service
   
 Access the UIs for your local project. 
-- **Airflow UI**: http://localhost:8080/ login is `admin` password is `admin`
+- **Airflow UI**: http://localhost:8080/ (no login needed locally)
 - **Metaflow UI**: http://localhost:3000/
 - **Minio**: http://localhost:9001/ login is `minioadmin` password is `minioadmin`
   
-### 4. Verify all 8 Docker containers were created 
+### 4. Verify all 9 Docker containers were created 
 ```sh
 docker ps | grep -c Up
 ```
@@ -120,7 +123,7 @@ airflow dags unpause data_engineering_dag
 airflow dags trigger data_engineering_dag
 ```
   
-Connect to the Airflow UI to track the status of the [Data Engineering DAG](http://localhost:8080/dags/data_engineering_dag/grid)
+Connect to the Airflow UI to track the status of the [Data Engineering DAG](http://localhost:8080/dags/data_engineering_dag)
 
 ### 6. Run the Metaflow workflows `TrainTripDurationFlow` and `PredictTripDurationFlow`
 This might be the case where ML teams are using the familiar interface of Metaflow for development before pushing to production.
@@ -139,7 +142,7 @@ python ../include/train_taxi_flow.py --with kubernetes:image='pod_image:local' -
 python ../include/predict_taxi_flow.py --with kubernetes:image='pod_image:local' --with environment:vars='{"AWS_ACCESS_KEY_ID": "minioadmin", "AWS_SECRET_ACCESS_KEY": "minioadmin"}' airflow create predict_taxi_dag.py
 ```
 
-Note: By default the `dags` directory is only scanned for new files every 5 minutes.  For this demo the list interval was set to 10 seconds via `AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL` in the `.env` file.  This is not advised in production.
+Note: By default the `dags` directory is only scanned for new files every 5 minutes.  For this demo the interval was set to 10 seconds via `AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL` on the `dag-processor` service in `docker-compose.override.yml`.  This is not advised in production.
     
 ### 8. Setup triggering for the `TrainTripDurationFlow` and `PredictTripDurationFlow` DAGs.  
   
@@ -171,7 +174,7 @@ Trigger the Data Engineering and Feature Engineering DAG
 ```bash
 airflow dags trigger data_engineering_dag
 ```
-Connect to the [Airflow UI](http://localhost:8080/) to track status of the DAG runs.  After the [Data Engineering DAG](http://localhost:8080/dags/data_engineering_dag/grid) completes it will trigger the [TrainTripDurationFlow](http://localhost:8080/dags/TrainTripDurationFlow/grid) DAG and then the [PredictTripDurationFlow](http://localhost:8080/dags/PredictTripDurationFlow/grid) DAG.
+Connect to the [Airflow UI](http://localhost:8080/) to track status of the DAG runs.  After the [Data Engineering DAG](http://localhost:8080/dags/data_engineering_dag) completes it will trigger the [TrainTripDurationFlow](http://localhost:8080/dags/TrainTripDurationFlow) DAG and then the [PredictTripDurationFlow](http://localhost:8080/dags/PredictTripDurationFlow) DAG.
 
 ### 10. Add more Metaflow features
 You can use many of the typical Metaflow features with this Airflow integration, including: 
