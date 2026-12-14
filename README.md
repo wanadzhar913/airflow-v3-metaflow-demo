@@ -135,6 +135,40 @@ python predict_taxi_flow.py run
 
 Connect to the Metaflow UI to track the status of the [Train](http://localhost:3000/TrainTripDurationFlow/1) and [Predict](http://localhost:3000/PredictTripDurationFlow/2) Flows.
 
+#### Optional: run the flows from your own machine (outside Docker and Kubernetes)
+
+ML engineers can also run the same flows from their own machine instead of the scheduler container. Each step then runs as a normal process on your machine. Run details still go to the Metaflow metadata service and data still goes to MinIO, so these runs show up in the Metaflow UI like any other. You need the containers from step 3 running and the features file from step 5.
+
+1. Create a virtual environment with Python 3.14, the version the containers use, and install the same library versions as the containers. Metaflow saves the trained model with pickle, so the versions must match wherever the model is loaded. Create the environment outside the project folder, because the Astro CLI copies the project folder into the Airflow image.
+
+   ```sh
+   python3 -m venv ~/.venvs/airflow-metaflow-demo
+   source ~/.venvs/airflow-metaflow-demo/bin/activate
+   # Installs the metaflow, pandas, pyarrow and scikit-learn versions pinned in requirements.txt
+   pip install boto3 $(grep -E '^(metaflow|pandas|pyarrow|scikit-learn)==' requirements.txt)
+   ```
+
+2. Point Metaflow at the metadata service and MinIO, which both publish their ports on `localhost`. Inside the containers the same settings are already set in `docker-compose.override.yml`, using `host.docker.internal` instead of `localhost`.
+
+   ```sh
+   export METAFLOW_DEFAULT_METADATA=service \
+          METAFLOW_SERVICE_URL=http://localhost:8081 \
+          METAFLOW_DEFAULT_DATASTORE=s3 \
+          METAFLOW_DATASTORE_SYSROOT_S3=s3://metaflow-data/metaflow \
+          METAFLOW_DATATOOLS_S3ROOT=s3://metaflow-data/data \
+          METAFLOW_S3_ENDPOINT_URL=http://localhost:9000 \
+          AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
+   ```
+
+3. From the project folder, run the flows:
+
+   ```sh
+   python include/train_taxi_flow.py run
+   python include/predict_taxi_flow.py run
+   ```
+
+These runs are recorded under your own user name instead of `astro`. `PredictTripDurationFlow` uses the latest successful training run, whoever started it. Metaflow also creates a `.metaflow/` folder in the folder you run from, which only records the ID of each flow's latest run.
+
 ### 7. Export the training and predict Flows as Airflow DAGs for production
 ```bash
 cd /usr/local/airflow/dags
