@@ -1,8 +1,17 @@
 from metaflow import FlowSpec, step
 
-# Requires env vars:
-#   METAFLOW_SERVICE_URL       (Metaflow metadata service)
-#   METAFLOW_S3_ENDPOINT_URL   (MinIO)
+# Inside the Airflow scheduler container these env vars are already set.
+# To run outside the container (services up via `astro dev start`, in a venv
+# with the Metaflow/pandas/pyarrow/scikit-learn versions from requirements.txt):
+#
+#   export METAFLOW_DEFAULT_METADATA=service \
+#          METAFLOW_SERVICE_URL=http://localhost:8081 \
+#          METAFLOW_DEFAULT_DATASTORE=s3 \
+#          METAFLOW_DATASTORE_SYSROOT_S3=s3://metaflow-data/metaflow \
+#          METAFLOW_DATATOOLS_S3ROOT=s3://metaflow-data/data \
+#          METAFLOW_S3_ENDPOINT_URL=http://localhost:9000 \
+#          AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
+#   python include/predict_taxi_flow.py run
 
 class PredictTripDurationFlow(FlowSpec):
 
